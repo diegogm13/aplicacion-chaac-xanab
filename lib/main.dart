@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'screens/bloqueo_huella_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'services/auth_service.dart';
@@ -52,9 +53,16 @@ class _ArranqueState extends State<Arranque> {
   Future<void> _iniciar() async {
     await Future.wait([AuthService.instancia.restaurar(), CarritoService.instancia.cargar()]);
     if (!mounted) return;
+    final auth = AuthService.instancia;
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => AuthService.instancia.conSesion ? const HomeShell() : const LoginScreen()),
+      MaterialPageRoute(
+        builder: (_) => auth.requiereHuella
+            ? const BloqueoHuellaScreen() // sesión guardada + huella activa: se desbloquea con la huella
+            : auth.conSesion
+                ? const HomeShell()
+                : const LoginScreen(),
+      ),
     );
   }
 

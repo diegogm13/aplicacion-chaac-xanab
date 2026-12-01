@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 import '../theme.dart';
 import 'consulta_screen.dart';
+import 'editar_perfil_screen.dart';
 import 'home_shell.dart';
 import 'login_screen.dart';
 import 'usuarios_screen.dart';
@@ -49,6 +50,12 @@ class PerfilScreen extends StatelessWidget {
                 child: const Text('INICIAR SESIÓN'),
               )
             else ...[
+              _Opcion(
+                icono: Icons.manage_accounts_outlined,
+                texto: 'Editar perfil',
+                subtitulo: auth.huellaActiva ? 'Datos, dirección, contraseña · ✓ Huella activa' : 'Datos, dirección, contraseña y huella',
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EditarPerfilScreen())),
+              ),
               _Opcion(
                 icono: Icons.receipt_long_outlined,
                 texto: 'Mis pedidos',
@@ -105,8 +112,9 @@ class PerfilScreen extends StatelessWidget {
 class _Opcion extends StatelessWidget {
   final IconData icono;
   final String texto;
+  final String? subtitulo;
   final VoidCallback onTap;
-  const _Opcion({required this.icono, required this.texto, required this.onTap});
+  const _Opcion({required this.icono, required this.texto, this.subtitulo, required this.onTap});
 
   @override
   Widget build(BuildContext context) => Card(
@@ -117,6 +125,7 @@ class _Opcion extends StatelessWidget {
         child: ListTile(
           leading: Icon(icono, color: ChaacColors.teal),
           title: Text(texto, style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: subtitulo == null ? null : Text(subtitulo!, style: const TextStyle(fontSize: 12)),
           trailing: const Icon(Icons.chevron_right),
           onTap: onTap,
         ),

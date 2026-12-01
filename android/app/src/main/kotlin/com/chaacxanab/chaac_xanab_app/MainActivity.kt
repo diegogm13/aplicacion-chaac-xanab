@@ -1,5 +1,6 @@
 package com.chaacxanab.chaac_xanab_app
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+// FlutterFragmentActivity: local_auth (huella) necesita una FragmentActivity para mostrar el diálogo biométrico.
+class MainActivity : FlutterFragmentActivity()

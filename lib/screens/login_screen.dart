@@ -24,6 +24,8 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _verPass = false;
   bool _cargando = false;
   String? _error;
+  bool _sinVerificar = false; // el último intento falló porque el correo no está verificado
+  bool _reenviando = false;
 
   @override
   void dispose() {
@@ -37,15 +39,32 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _cargando = true;
       _error = null;
+      _sinVerificar = false;
     });
     try {
       await AuthService.instancia.login(_email.text.trim(), _pass.text);
       if (!mounted) return;
       _continuar();
     } on ApiException catch (e) {
-      setState(() => _error = e.mensaje);
+      setState(() {
+        _error = e.mensaje;
+        _sinVerificar = AuthService.esCorreoSinVerificar(e);
+      });
     } finally {
       if (mounted) setState(() => _cargando = false);
+    }
+  }
+
+  Future<void> _reenviarVerificacion() async {
+    setState(() => _reenviando = true);
+    try {
+      final msg = await AuthService.instancia.reenviarVerificacion(_email.text);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.mensaje)));
+    } finally {
+      if (mounted) setState(() => _reenviando = false);
     }
   }
 
@@ -121,6 +140,15 @@ class _LoginScreenState extends State<LoginScreen> {
                         Expanded(child: Text(_error!, style: const TextStyle(color: ChaacColors.redDark))),
                       ]),
                     ),
+                    if (_sinVerificar)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: _reenviando ? null : _reenviarVerificacion,
+                          icon: const Icon(Icons.mark_email_unread_outlined),
+                          label: Text(_reenviando ? 'Enviando…' : 'Reenviar correo de verificación'),
+                        ),
+                      ),
                   ],
                   const SizedBox(height: 24),
                   FilledButton(

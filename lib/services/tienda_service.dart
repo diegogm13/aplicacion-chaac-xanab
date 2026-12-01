@@ -33,6 +33,11 @@ class TiendaService {
     return _interpretar(datos, (d) => ResultadoBusqueda.fromJson(consulta, d as Map<String, dynamic>));
   }
 
+  /// PUT /auth/me/direccion — guarda la dirección principal (solo los campos que acepta la API).
+  Future<void> guardarDireccion(Direccion d) async {
+    await _api.put('/auth/me/direccion', d.toJson());
+  }
+
   Future<Direccion?> miDireccion() async {
     final datos = await _api.get('/auth/me/direccion');
     return datos is Map<String, dynamic> ? _interpretar(datos, (_) => Direccion.fromJson(datos)) : null;
