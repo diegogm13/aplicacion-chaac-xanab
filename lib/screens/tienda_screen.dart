@@ -374,7 +374,9 @@ class _TiendaScreenState extends State<TiendaScreen> {
             Text(
               r.externos.isEmpty
                   ? 'Puedes buscarlo en la tienda oficial de Nike.'
-                  : 'Encontramos estas opciones en Nike. Se abren en su sitio oficial.',
+                  : r.externos.every((p) => p.esTiendaOficial)
+                      ? 'Encontramos estas opciones en Nike.com.'
+                      : 'Encontramos estos modelos de Nike en otras tiendas. El botón te lleva a la tienda oficial.',
               style: const TextStyle(color: ChaacColors.gray400),
             ),
             if (r.urlOficial != null) ...[
@@ -415,7 +417,12 @@ class TarjetaProductoExterno extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = producto;
-    final precioTexto = p.precio == null ? null : '${precio(p.precio!)} ${p.moneda ?? ''}'.trim();
+    // El signo $ solo para pesos; en otras monedas, "160 EUR".
+    final precioTexto = p.precio == null
+        ? null
+        : (p.moneda == null || p.moneda == 'MXN')
+            ? precio(p.precio!)
+            : '${p.precio!.toStringAsFixed(p.precio! % 1 == 0 ? 0 : 2)} ${p.moneda}';
     return GestureDetector(
       onTap: onTap,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

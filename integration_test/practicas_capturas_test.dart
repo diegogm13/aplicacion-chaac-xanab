@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 
 import 'package:chaac_xanab_app/db/usuario_dao.dart';
 import 'package:chaac_xanab_app/main.dart' as app;
+import 'package:chaac_xanab_app/screens/tienda_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -105,6 +106,22 @@ void main() {
     }
     runApp(RepaintBoundary(key: raiz, child: const app.ChaacXanabApp()));
     await esperar(t, find.text('INICIAR SESIÓN'));
+
+    if (fase == 'buscador') {
+      // Buscador real: Elasticsearch encuentra "pegsus" (mal escrito); "vomero" no está y responde Nike.
+      await t.tap(find.text('Explorar como invitado'));
+      await esperar(t, find.byType(TarjetaProducto));
+      await asentar(t, 2500);
+      await escribir(t, find.byType(TextField).first, 'pegsus');
+      await esperar(t, find.textContaining('para «pegsus»'), segundos: 30);
+      await asentar(t, 2500);
+      await capturar(t, 'buscador_propios');
+      await escribir(t, find.byType(TextField).first, 'vomero');
+      await esperar(t, find.textContaining('en Nike.com'), segundos: 30);
+      await asentar(t, 4000); // imágenes de los productos de Nike
+      await capturar(t, 'buscador_nike');
+      return;
+    }
 
     if (fase == 'p9') {
       // Práctica 9: la app (dispositivo A) muestra el nombre que cambió otra sesión (dispositivo B).

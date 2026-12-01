@@ -84,6 +84,8 @@ void main() {
     expect(find.text('Buscar «vomero» en Nike.com'), findsOneWidget);
     expect(find.text('Nike Vomero 18'), findsOneWidget);
     expect(find.text('NIKE.COM'), findsOneWidget);
+    expect(find.text('Encontramos estas opciones en Nike.com.'), findsOneWidget);
+    expect(find.text('160 USD'), findsOneWidget); // sin signo de pesos en otra moneda
   });
 
   testWidgets('si la búsqueda falla, filtra el catálogo descargado', (t) async {
