@@ -1,5 +1,9 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../models/busqueda.dart';
 import '../models/producto.dart';
 import '../models/tienda.dart';
 import '../services/api_client.dart';
@@ -28,17 +32,69 @@ class _TiendaScreenState extends State<TiendaScreen> {
   String? _slug; // null = todas
   String _orden = 'recientes';
 
+  // Búsqueda real (Elasticsearch en el backend) con respaldo en Nike.
+  static const _minimoBusqueda = 2;
+  Timer? _espera;
+  ResultadoBusqueda? _resultado;
+  bool _buscando = false;
+  bool _busquedaSinRed = false;
+  int _turno = 0; // descarta respuestas de búsquedas anteriores que lleguen tarde
+  String _ultimaConsulta = '';
+
   @override
   void initState() {
     super.initState();
-    _buscar.addListener(() => setState(() {}));
+    _buscar.addListener(_alEscribir);
     _cargar();
   }
 
   @override
   void dispose() {
+    _espera?.cancel();
     _buscar.dispose();
     super.dispose();
+  }
+
+  String get _consulta => _buscar.text.trim();
+  bool get _buscandoEnApi => _consulta.length >= _minimoBusqueda;
+
+  void _alEscribir() {
+    final q = _consulta;
+    if (q == _ultimaConsulta) {
+      setState(() {});
+      return;
+    }
+    _ultimaConsulta = q;
+    _espera?.cancel();
+    setState(() {
+      _resultado = null;
+      _busquedaSinRed = false;
+      _buscando = q.length >= _minimoBusqueda;
+    });
+    if (q.length >= _minimoBusqueda) {
+      _espera = Timer(const Duration(milliseconds: 400), () => _consultarApi(q));
+    }
+  }
+
+  Future<void> _consultarApi(String q) async {
+    final turno = ++_turno;
+    try {
+      final r = await _servicio.buscar(q);
+      if (!mounted || turno != _turno) return;
+      setState(() => _resultado = r);
+    } catch (_) {
+      // Sin red o error del servidor: se filtra el catálogo ya descargado, como antes.
+      if (mounted && turno == _turno) setState(() => _busquedaSinRed = true);
+    } finally {
+      if (mounted && turno == _turno) setState(() => _buscando = false);
+    }
+  }
+
+  Future<void> _abrir(String url) async {
+    final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No se pudo abrir el enlace.')));
+    }
   }
 
   Future<void> _cargar() async {
@@ -63,9 +119,19 @@ class _TiendaScreenState extends State<TiendaScreen> {
     }
   }
 
+  /// Resultados propios de la búsqueda en la API. Cada uno se cambia por el producto completo del
+  /// catálogo (Elasticsearch solo guarda "disponible/agotado", no el stock ni todas las tallas).
+  List<Producto>? get _propiosDeLaApi {
+    final r = _resultado;
+    if (!_buscandoEnApi || _busquedaSinRed || r == null || r.consulta != _consulta) return null;
+    final porId = {for (final p in _productos) p.id: p};
+    return r.propios.map((p) => porId[p.id] ?? p).toList();
+  }
+
   List<Producto> get _visibles {
-    final q = _buscar.text.trim().toLowerCase();
-    final lista = _productos.where((p) {
+    final deApi = _propiosDeLaApi;
+    final q = deApi != null ? '' : _consulta.toLowerCase();
+    final lista = (deApi ?? _productos).where((p) {
       if (_slug == 'ofertas') {
         if (!(p.enOferta || p.badge == 'sale')) return false;
       } else if (_slug != null && p.categoriaSlug != _slug) {
@@ -247,7 +313,17 @@ class _TiendaScreenState extends State<TiendaScreen> {
         ),
       ];
     }
+    if (_buscandoEnApi && _buscando && _resultado == null) {
+      return const [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: CircularProgressIndicator(color: ChaacColors.coral)),
+        ),
+      ];
+    }
     final lista = _visibles;
+    final r = _resultado;
+    if (lista.isEmpty && _propiosDeLaApi != null && r != null) return _respaldoNike(r);
     if (lista.isEmpty) {
       return const [
         SliverFillRemaining(
@@ -256,12 +332,17 @@ class _TiendaScreenState extends State<TiendaScreen> {
         ),
       ];
     }
+    final modelos = '${lista.length} ${lista.length == 1 ? 'modelo' : 'modelos'}';
+    final resumen = _propiosDeLaApi != null
+        ? '$modelos para «$_consulta»'
+        : _buscandoEnApi && _busquedaSinRed
+            ? '$modelos · búsqueda sin conexión'
+            : modelos;
     return [
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
         sliver: SliverToBoxAdapter(
-          child: Text('${lista.length} ${lista.length == 1 ? 'modelo' : 'modelos'}',
-              style: const TextStyle(color: ChaacColors.gray400)),
+          child: Text(resumen, style: const TextStyle(color: ChaacColors.gray400)),
         ),
       ),
       SliverPadding(
@@ -278,6 +359,98 @@ class _TiendaScreenState extends State<TiendaScreen> {
         ),
       ),
     ];
+  }
+
+  /// Chaac Xanab no tiene lo buscado: productos de Nike y el buscador oficial de nike.com.
+  List<Widget> _respaldoNike(ResultadoBusqueda r) {
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('No tenemos «${r.consulta}» en Chaac Xanab',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(
+              r.externos.isEmpty
+                  ? 'Puedes buscarlo en la tienda oficial de Nike.'
+                  : 'Encontramos estas opciones en Nike. Se abren en su sitio oficial.',
+              style: const TextStyle(color: ChaacColors.gray400),
+            ),
+            if (r.urlOficial != null) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: () => _abrir(r.urlOficial!),
+                icon: const Icon(Icons.open_in_new),
+                label: Text('Buscar «${r.consulta}» en Nike.com'),
+              ),
+            ],
+          ]),
+        ),
+      ),
+      if (r.externos.isNotEmpty)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          sliver: SliverGrid.builder(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 14,
+              childAspectRatio: .6,
+            ),
+            itemCount: r.externos.length,
+            itemBuilder: (_, i) => TarjetaProductoExterno(producto: r.externos[i], onTap: () => _abrir(r.externos[i].url)),
+          ),
+        ),
+    ];
+  }
+}
+
+/// Tarjeta de un producto de Nike (fuera de Chaac Xanab). No se puede comprar en la app.
+class TarjetaProductoExterno extends StatelessWidget {
+  final ProductoExterno producto;
+  final VoidCallback onTap;
+  const TarjetaProductoExterno({super.key, required this.producto, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = producto;
+    final precioTexto = p.precio == null ? null : '${precio(p.precio!)} ${p.moneda ?? ''}'.trim();
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: Stack(children: [
+            Positioned.fill(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: p.imagenUrl == null ? Container(color: ChaacColors.gray100) : ImagenRed(p.imagenUrl!),
+              ),
+            ),
+            Positioned(
+              left: 10,
+              top: 10,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(color: ChaacColors.black, borderRadius: BorderRadius.circular(8)),
+                child: Text(p.esTiendaOficial ? 'NIKE.COM' : (p.tienda ?? 'EXTERNO').toUpperCase(),
+                    style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: .5)),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        Text((p.marca ?? 'Nike').toUpperCase(),
+            style: const TextStyle(fontSize: 11, color: ChaacColors.teal, fontWeight: FontWeight.w700, letterSpacing: .8)),
+        Text(p.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+        const SizedBox(height: 2),
+        Row(children: [
+          if (precioTexto != null) Text(precioTexto, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          const Spacer(),
+          const Icon(Icons.open_in_new, size: 16, color: ChaacColors.gray400),
+        ]),
+      ]),
+    );
   }
 }
 

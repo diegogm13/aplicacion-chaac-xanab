@@ -1,3 +1,4 @@
+import '../models/busqueda.dart';
 import '../models/producto.dart';
 import '../models/tienda.dart';
 import 'api_client.dart';
@@ -24,6 +25,13 @@ class TiendaService {
   Future<List<Categoria>> categorias() async => _lista(await _api.get('/categorias'), Categoria.fromJson);
 
   Future<List<Producto>> productos() async => _lista(await _api.get('/productos'), Producto.fromJson);
+
+  /// GET /api/busqueda?q= — búsqueda real con Elasticsearch (sinónimos, tolerante a errores de
+  /// escritura). Si la tienda no tiene el producto, la API devuelve resultados de Nike.
+  Future<ResultadoBusqueda> buscar(String consulta) async {
+    final datos = await _api.get('/busqueda', query: {'q': consulta});
+    return _interpretar(datos, (d) => ResultadoBusqueda.fromJson(consulta, d as Map<String, dynamic>));
+  }
 
   Future<Direccion?> miDireccion() async {
     final datos = await _api.get('/auth/me/direccion');
