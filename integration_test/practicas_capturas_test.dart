@@ -11,10 +11,12 @@ import 'dart:ui' as ui;
 import 'package:chaac_xanab_app/db/usuario_dao.dart';
 import 'package:chaac_xanab_app/main.dart' as app;
 import 'package:chaac_xanab_app/screens/tienda_screen.dart';
+import 'package:chaac_xanab_app/services/auth_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -49,7 +51,10 @@ Future<void> capturar(WidgetTester t, String nombre) async {
   final limite = raiz.currentContext!.findRenderObject()! as RenderRepaintBoundary;
   final imagen = await limite.toImage(pixelRatio: 2.5);
   final png = await imagen.toByteData(format: ui.ImageByteFormat.png);
-  File('$carpeta/$nombre.png')
+  // En Android la app no puede crear carpetas en /sdcard: usa su carpeta externa propia
+  // (/sdcard/Android/data/<paquete>/files), que Android crea y adb puede descargar.
+  final destino = Platform.isAndroid ? (await getExternalStorageDirectory())!.path : carpeta;
+  File('$destino/$nombre.png')
     ..createSync(recursive: true)
     ..writeAsBytesSync(png!.buffer.asUint8List());
 }
@@ -98,14 +103,59 @@ void main() {
   testWidgets('Capturas de las prácticas (fase $fase)', (t) async {
     await binding.setSurfaceSize(telefono);
     (await SharedPreferences.getInstance()).clear();
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
+    if (Platform.isWindows) {
+      // En Windows SQLite va por FFI; en Android se usa el sqflite nativo.
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
     final dao = UsuarioDao();
     for (final u in await dao.obtenerTodos()) {
       await dao.eliminar(u.id!);
     }
     runApp(RepaintBoundary(key: raiz, child: const app.ChaacXanabApp()));
     await esperar(t, find.text('INICIAR SESIÓN'));
+
+    if (fase == 'huella') {
+      // Perfil editable y huella en Android (la huella la simula el emulador desde fuera).
+      await escribir(t, find.byType(TextFormField).at(0), 'p12.carga@example.invalid');
+      await escribir(t, find.byType(TextFormField).at(1), 'P12carga#2026');
+      await t.tap(find.text('INICIAR SESIÓN'));
+      await esperar(t, find.text('Perfil'));
+      await asentar(t, 1500);
+      await t.tap(find.text('Perfil'));
+      await esperar(t, find.text('Editar perfil'));
+      await t.tap(find.text('Editar perfil'));
+      await esperar(t, find.text('GUARDAR DATOS'));
+      await asentar(t, 1500);
+      await capturar(t, 'huella_01_editar_perfil');
+
+      for (final (etiqueta, valor) in [('Calle', 'Calle 60'), ('Núm. exterior', '123'), ('Colonia', 'Centro'),
+          ('Ciudad', 'Mérida'), ('Estado', 'Yucatán'), ('Código postal', '97000')]) {
+        await escribir(t, find.widgetWithText(TextFormField, etiqueta), valor);
+      }
+      await pulsar(t, 'GUARDAR DIRECCIÓN');
+      await esperar(t, find.textContaining('Dirección guardada'), segundos: 30);
+      await capturar(t, 'huella_02_direccion_guardada');
+
+      final interruptor = find.byType(Switch);
+      await t.ensureVisible(interruptor);
+      await asentar(t, 500);
+      await t.tap(interruptor);
+      await esperar(t, find.text('✓ Huella activa'), segundos: 90); // el emulador toca el sensor
+      await asentar(t, 1500);
+      await capturar(t, 'huella_03_activa');
+
+      // "Cerrar y volver a abrir" la app: arranque nuevo con la sesión guardada y la huella activa.
+      runApp(RepaintBoundary(key: raiz, child: const app.ChaacXanabApp()));
+      await esperar(t, find.text('USAR HUELLA'));
+      await asentar(t, 400);
+      await capturar(t, 'huella_04_bloqueo');
+      await esperar(t, find.text('Encuentra tu par ideal'), segundos: 90); // huella reconocida
+      await asentar(t, 2500);
+      await capturar(t, 'huella_05_dentro');
+      await AuthService.instancia.logout();
+      return;
+    }
 
     if (fase == 'buscador') {
       // Buscador real: Elasticsearch encuentra "pegsus" (mal escrito); "vomero" no está y responde Nike.

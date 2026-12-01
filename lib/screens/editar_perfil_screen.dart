@@ -141,19 +141,55 @@ class _EditarPerfilScreenState extends State<EditarPerfilScreen> {
 
   Future<void> _cambiarHuella(bool activar) async {
     if (!activar) {
-      await _auth.cambiarHuella(false);
-      if (mounted) _avisar('Ya no se pedirá la huella al abrir la app.');
+      await _auth.desactivarHuella();
+      if (mounted) _avisar('Huella desactivada. Entrarás con tu contraseña.');
       return;
     }
+    // 1) Contraseña (se comprueba con el servidor y se guarda cifrada en el teléfono).
+    final password = await _pedirContrasena();
+    if (password == null || !mounted) return;
     try {
-      // Se confirma con la huella antes de activarla.
+      // 2) Huella: confirma que el dueño del teléfono es quien la activa.
       final ok = await BiometriaService.instancia.autenticar('Confirma tu huella para activarla en Chaac Xanab');
       if (!ok) return;
-      await _auth.cambiarHuella(true);
-      if (mounted) _avisar('Huella activada. La próxima vez entrarás con tu huella.');
+      await _auth.activarHuella(password);
+      if (mounted) _avisar('Huella activada. Podrás entrar con tu huella desde el inicio de sesión.');
     } on ErrorBiometria catch (e) {
       if (mounted) _avisar(e.mensaje, error: true);
+    } on ApiException catch (e) {
+      if (mounted) _avisar(e.status == 401 ? 'La contraseña no es correcta.' : e.mensaje, error: true);
     }
+  }
+
+  Future<String?> _pedirContrasena() {
+    final ctrl = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Activar huella'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Escribe tu contraseña una vez. Se guarda cifrada en este teléfono y la huella la usa para iniciar sesión.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: ctrl,
+            obscureText: true,
+            autofocus: true,
+            enableSuggestions: false,
+            autocorrect: false,
+            decoration: const InputDecoration(labelText: 'Contraseña'),
+            onSubmitted: (v) => Navigator.pop(ctx, v.isEmpty ? null : v),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.isEmpty ? null : ctrl.text),
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+            child: const Text('CONTINUAR'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -263,8 +299,8 @@ class _EditarPerfilScreenState extends State<EditarPerfilScreen> {
                     activeThumbColor: ChaacColors.teal,
                     title: Text(_auth.huellaActiva ? '✓ Huella activa' : 'Entrar con huella',
                         style: const TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: const Text('Al abrir la app se pide tu huella en lugar de la contraseña. '
-                        'Tu huella nunca sale del teléfono.'),
+                    subtitle: const Text('Entra con tu huella desde el inicio de sesión y al abrir la app. '
+                        'Tu huella nunca sale del teléfono y tu contraseña se guarda cifrada en él.'),
                   )
                 : const Text('Este teléfono no tiene huella configurada. Agrégala en los ajustes del teléfono para usarla aquí.',
                     style: TextStyle(color: ChaacColors.gray400)),

@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:chaac_xanab_app/services/api_client.dart';
 import 'package:chaac_xanab_app/services/auth_service.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -171,7 +172,9 @@ void main() {
     final auth = AuthService.instancia;
 
     setUp(() {
-      SharedPreferences.setMockInitialValues({'jwt': 'token-guardado'});
+      // El token vive en el almacén seguro (flutter_secure_storage).
+      FlutterSecureStorage.setMockInitialValues({'jwt': 'token-guardado'});
+      SharedPreferences.setMockInitialValues({});
       api.token = null;
       auth.usuario = null;
     });
@@ -179,8 +182,7 @@ void main() {
     test('restaurar(): 401 -> borra token guardado', () async {
       api.cliente = MockClient((_) async => resp({'message': 'Unauthorized', 'statusCode': 401}, 401));
       await auth.restaurar();
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('jwt'), isNull);
+      expect(await const FlutterSecureStorage().read(key: 'jwt'), isNull);
       expect(api.token, isNull);
       expect(auth.conSesion, isFalse);
     });
@@ -188,13 +190,12 @@ void main() {
     test('restaurar(): sin red -> CONSERVA el token para reintentar', () async {
       api.cliente = MockClient((_) async => throw const SocketException('offline'));
       await auth.restaurar();
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('jwt'), 'token-guardado');
+      expect(await const FlutterSecureStorage().read(key: 'jwt'), 'token-guardado');
       expect(auth.conSesion, isFalse);
     });
 
     test('restaurar(): sin token guardado -> no hace petición', () async {
-      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
       var llamadas = 0;
       api.cliente = MockClient((_) async {
         llamadas++;
@@ -210,7 +211,7 @@ void main() {
           : resp({'id': 'u1', 'name': 'Ana López', 'email': 'ana@x.mx', 'role': 'cliente'}, 200));
       await auth.login('ana@x.mx', 'Chaac#2026');
       expect(auth.usuario?.primerNombre, 'Ana');
-      expect((await SharedPreferences.getInstance()).getString('jwt'), 'jwt-nuevo');
+      expect(await const FlutterSecureStorage().read(key: 'jwt'), 'jwt-nuevo');
     });
 
     final traducciones = {
@@ -247,7 +248,7 @@ void main() {
       api.cliente = MockClient((_) async => throw const SocketException('offline'));
       await auth.logout();
       expect(api.token, isNull);
-      expect((await SharedPreferences.getInstance()).getString('jwt'), isNull);
+      expect(await const FlutterSecureStorage().read(key: 'jwt'), isNull);
     });
   });
 }

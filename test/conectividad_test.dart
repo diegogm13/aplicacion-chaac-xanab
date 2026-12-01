@@ -12,6 +12,7 @@ import 'package:chaac_xanab_app/services/api_client.dart';
 import 'package:chaac_xanab_app/services/carrito_service.dart';
 import 'package:chaac_xanab_app/services/tienda_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:chaac_xanab_app/screens/home_shell.dart';
@@ -107,7 +108,8 @@ void main() {
   });
 
   testWidgets('Token vencido en checkout: 401 -> cierra sesión y avisa', (tester) async {
-    SharedPreferences.setMockInitialValues({'jwt': 'vencido'});
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({'jwt': 'vencido'});
     api.token = 'vencido';
     api.cliente = MockClient((req) async => req.method == 'GET'
         ? _json('null', 200)

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config/validaciones.dart';
 import '../services/api_client.dart';
 import '../services/auth_service.dart';
+import '../services/biometria_service.dart';
 import '../theme.dart';
 import 'home_shell.dart';
 import 'registro_screen.dart';
@@ -26,6 +27,36 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _error;
   bool _sinVerificar = false; // el último intento falló porque el correo no está verificado
   bool _reenviando = false;
+  bool _conHuella = false; // entrando con huella
+
+  Future<void> _entrarConHuella() async {
+    setState(() {
+      _conHuella = true;
+      _error = null;
+      _sinVerificar = false;
+    });
+    try {
+      final ok = await BiometriaService.instancia.autenticar('Usa tu huella para entrar a Chaac Xanab');
+      if (!ok) {
+        if (mounted) setState(() => _error = 'No se reconoció la huella. Intenta de nuevo.');
+        return;
+      }
+      await AuthService.instancia.entrarConHuella();
+      if (!mounted) return;
+      _continuar();
+    } on ErrorBiometria catch (e) {
+      if (mounted) setState(() => _error = e.mensaje);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.mensaje;
+          _sinVerificar = AuthService.esCorreoSinVerificar(e);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _conHuella = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -152,10 +183,36 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                   const SizedBox(height: 24),
                   FilledButton(
-                    onPressed: _cargando ? null : _entrar,
+                    onPressed: _cargando || _conHuella ? null : _entrar,
                     child: _cargando
                         ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
                         : const Text('INICIAR SESIÓN'),
+                  ),
+                  // Entrar con huella: solo si se activó en este teléfono (Perfil → Editar perfil).
+                  ListenableBuilder(
+                    listenable: AuthService.instancia,
+                    builder: (context, _) {
+                      final correo = AuthService.instancia.correoHuella;
+                      if (correo == null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Column(children: [
+                          OutlinedButton.icon(
+                            onPressed: _cargando || _conHuella ? null : _entrarConHuella,
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(54),
+                              foregroundColor: ChaacColors.teal,
+                              side: const BorderSide(color: ChaacColors.teal),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                            ),
+                            icon: const Icon(Icons.fingerprint, size: 26),
+                            label: Text(_conHuella ? 'ESPERANDO HUELLA…' : 'ENTRAR CON HUELLA'),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(correo, style: const TextStyle(color: ChaacColors.gray400, fontSize: 12)),
+                        ]),
+                      );
+                    },
                   ),
                   const SizedBox(height: 12),
                   Row(mainAxisAlignment: MainAxisAlignment.center, children: [
